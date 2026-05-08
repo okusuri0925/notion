@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>処方日数カウンタ（祝日自動）</title>
+  <style>
+    :root { --fg:#111; --muted:#666; --bg:#fff; --line:#e5e5e5; --sun:#c00; --sat:#06c; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP", sans-serif; margin: 14px; color: var(--fg); background: var(--bg); }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap: wrap; }
+    label { font-size: 14px; color: var(--muted); }
+    input[type="date"] { font-size: 14px; padding: 6px 8px; }
+    button { font-size: 14px; padding: 6px 10px; border: 1px solid var(--line); background:#f7f7f7; border-radius: 6px; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border-bottom: 1px solid var(--line); padding: 10px 6px; font-size: 14px; }
+    th { text-align:left; color: var(--muted); font-weight: 600; }
+    .small { font-size: 12px; color: var(--muted); }
+    .dow-sun { color: var(--sun); font-weight: 700; }
+    .dow-sat { color: var(--sat); font-weight: 700; }
+    .holiday { font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <label for="baseDate">基準日</label>
+    <input id="baseDate" type="date" />
+    <button id="todayBtn">今日</button>
+    <span class="small" id="status"></span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:80px;">日数</th>
+        <th>日付</th>
+        <th style="width:40%;">祝日</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+
+<script>
+  const OFFSETS = [28, 30, 35, 60, 90];
+  const tbody = document.getElementById("tbody");
+  const baseDateInput = document.getElementById("baseDate");
+  const statusEl = document.getElementById("status");
+
+  // 祝日データ（YYYY-MM-DD -> 祝日名）
+  let holidays = null;
+
+  function pad(n){ return String(n).padStart(2, "0"); }
+
+  // JSTの「今日」を date input (YYYY-MM-DD) に入れる
+  function setTodayJST(){
+    const now = new Date();
+    // JSTへ寄せて日付を確定（UTC+9）
+    const jst = new Date(now.getTime() + (9*60*60*1000));
+    const y = jst.getUTCFullYear();
+    const m = pad(jst.getUTCMonth() + 1);
+    const d = pad(jst.getUTCDate());
+    baseDateInput.value = `${y}-${m}-${d}`;
+  }
+
+  function parseYMD(ymd){
+    const [y,m,d] = ymd.split("-").map(Number);
+    // ローカルタイムで 00:00 を作る（入力日付を素直に扱う）
+    return new Date(y, m-1, d);
+  }
+
+  function toYMD(date){
+    const y = date.getFullYear();
+    const m = pad(date.getMonth()+1);
+    const d = pad(date.getDate());
+    return `${y}-${m}-${d}`;
+  }
+
+  function addDays(date, days){
+    const x = new Date(date);
+    x.setDate(x.getDate() + days);
+    return x;
+  }
+
+  function formatJP(date){
+    const y = date.getFullYear();
+    const m = date.getMonth()+1;
+    const d = date.getDate();
+    const wd = ["日","月","火","水","木","金","土"][date.getDay()];
+    return `${y}年${m}月${d}日（${wd}）`;
+  }
+
+  function dowClass(date){
+    const dow = date.getDay();
+    if (dow === 0) return "dow-sun";
+    if (dow === 6) return "dow-sat";
+    return "";
+  }
+
+  async function loadHolidaysForYear(year){
+    // holidays-jp は年を跨いでも全日付が返るが、軽いので1回取ればOK
+    if (holidays) return holidays;
+    statusEl.textContent = "祝日データ取得中…";
+    const res = await fetch("https://holidays-jp.github.io/api/v1/date.json", { cache: "force-cache" });
+    holidays = await res.json();
+    statusEl.textContent = "";
+    return holidays;
+  }
+
+  async function render(){
+    const baseYMD = baseDateInput.value;
+    if (!baseYMD) return;
+    const base = parseYMD(baseYMD);
+    await loadHolidaysForYear(base.getFullYear());
+
+    tbody.innerHTML = "";
+    for (const n of OFFSETS){
+      const dt = addDays(base, n);
+      const ymd = toYMD(dt);
+      const holidayName = holidays?.[ymd] ?? "";
+
+      const tr = document.createElement("tr");
+
+      const tdN = document.createElement("td");
+      tdN.textContent = `${n}日後`;
+
+      const tdDate = document.createElement("td");
+      tdDate.textContent = formatJP(dt);
+      const cls = dowClass(dt);
+      if (cls) tdDate.classList.add(cls);
+
+      const tdHol = document.createElement("td");
+      tdHol.textContent = holidayName ? holidayName : "—";
+      if (holidayName) tdHol.classList.add("holiday");
+
+      tr.appendChild(tdN);
+      tr.appendChild(tdDate);
+      tr.appendChild(tdHol);
+      tbody.appendChild(tr);
+    }
+  }
+
+  document.getElementById("todayBtn").addEventListener("click", () => { setTodayJST(); render(); });
+  baseDateInput.addEventListener("change", render);
+
+  // 初期表示：今日
+  setTodayJST();
+  render();
+</script>
+</body>
+</html>
